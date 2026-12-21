@@ -26,6 +26,14 @@ def main(config_path: str) -> None:
     with open(config_path, 'r') as f:
         config = yaml.safe_load(f)
 
+    # The windowed buildings dataset has its own runner, which also reads the
+    # command-line options after the config (see ctf4science/windowed_runner.py)
+    if config['dataset']['name'] == 'buildings':
+        from ctf4science.windowed_runner import run_test
+        from tabpfn_ts import TabPFNTS
+        run_test(config_path, TabPFNTS)
+        return
+
     # Load dataset name and get list of sub-dataset train/test pair_ids
     dataset_name = config['dataset']['name']
     pair_ids = parse_pair_ids(config['dataset'])
@@ -106,5 +114,7 @@ def main(config_path: str) -> None:
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('config', type=str, help="Path to the configuration file.")
-    args = parser.parse_args()
+    args, extra = parser.parse_known_args()
+    if extra and yaml.safe_load(open(args.config))['dataset']['name'] != 'buildings':
+        parser.error(f"unrecognized arguments: {' '.join(extra)}")
     main(args.config)

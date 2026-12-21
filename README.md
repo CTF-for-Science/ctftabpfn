@@ -28,6 +28,27 @@ python lorenz_submit.py --pair_id 1
 ```
 will generate the prediction matrix for pair_id 1 for the Lorenz_Official data. 
 
+## Buildings dataset
+
+The buildings dataset uses its own code and environment (`tabpfn-time-series` 1.4.0, `tabpfn` 10.5.0, TabPFN v3.5); the scripts and `requirements.txt` above are only for the other datasets.
+
+1. Accept the Prior Labs licence for TabPFN v3.5 (non-commercial) and save your token in `~/.cache/tabpfn/auth_token`.
+2. `sbatch setup_env.sh` builds `.venv`.
+3. `sbatch gpu_job.sh check_access.py` checks the token and downloads the weights.
+4. `sbatch gpu_job.sh run.py config/config_buildings_zs_h96.yaml --split validation --subset` runs a small evaluation.
+
+| File | Purpose |
+|---|---|
+| `features.py` | TabPFN-TS features without weekday and year, which the dataset does not define |
+| `tabpfn_ts.py` | Model class for `ctf4science/windowed_runner.py` |
+| `shared_fit.py` | Faster few-shot alternative with lag features; a different method, not used by default |
+| `benchmark.py` | Speed and accuracy of variants on Oct-Dec validation rows |
+| `gpu_job.sh` | Slurm wrapper for all of these; paths and account are specific to klone |
+
+Settings: TabPFN v3.5 with the package default of 8 estimators. Fewer estimators and `v3.5-fast` are faster but clearly less accurate in few-shot at horizon 96, so do not lower them to save time (`benchmark.py` and `compare.py` measure both).
+
+Inference is local. The code never uses the TabPFN cloud client.
+
 Citation for TabPFNv2:
 
 @misc{hoo2025tablestimetabpfnv2outperforms,

@@ -1,0 +1,18 @@
+dataset:
+  name: buildings
+  pair_id: [9]  # clean weather only: noise is for evaluation, not for choosing settings
+model:
+  name: TabPFN-TS
+  n_trials: 1
+  seed: 0
+  tuning_subset: true
+  validation_stride: 49  # not 25: a trial must fit in 4 h. 49 shares no factor with 96, so forecasts start at every time of day
+  predict_windows: 64
+  predict_buildings: 16
+  version: v3.5
+  n_estimators: auto
+  max_context: 32768
+  horizon1_covariates: true
+  batch_windows: 4
+  workers: 1
+hyperparameters: {}  # nothing is tuned: one trial with the settings above

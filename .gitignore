@@ -1,0 +1,8 @@
+.venv/
+setup_env.log
+__pycache__/
+*.egg-info/
+logs/
+.pytest_cache/
+results*.yaml
+*.jsonl

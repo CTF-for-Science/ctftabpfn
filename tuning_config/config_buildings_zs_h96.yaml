@@ -1,0 +1,18 @@
+dataset:
+  name: buildings
+  pair_id: [3]  # clean weather only; pair 4 has the same validation data
+model:
+  name: TabPFN-TS
+  n_trials: 1
+  seed: 0
+  tuning_subset: true
+  validation_stride: 25
+  predict_windows: 64
+  predict_buildings: 16
+  version: v3.5
+  n_estimators: auto
+  max_context: 32768
+  horizon1_covariates: true
+  batch_windows: 64
+  workers: 2
+hyperparameters: {}  # nothing is tuned: one trial with the settings above

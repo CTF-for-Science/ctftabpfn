@@ -1,0 +1,16 @@
+dataset:
+  name: buildings
+  pair_id: [8]
+model:
+  name: TabPFN-TS
+  seed: 0
+  tuning_subset: true
+  validation_stride: 25
+  predict_windows: 64
+  predict_buildings: 16
+  version: v3.5
+  n_estimators: auto
+  max_context: 32768
+  horizon1_covariates: true
+  batch_windows: 4
+  workers: 1
