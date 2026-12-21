@@ -13,5 +13,5 @@ cd "${SLURM_SUBMIT_DIR:-$(dirname "$0")}"
 export UV_CACHE_DIR="${TMPDIR:-/tmp}/uv-cache-$$" UV_CONCURRENT_DOWNLOADS=4 UV_LINK_MODE=copy
 trap 'rm -rf "$UV_CACHE_DIR"' EXIT
 uv venv --clear --python 3.12 .venv
-uv pip install --python .venv/bin/python "tabpfn-time-series==1.4.0" "tabpfn==10.5.0" pytest -e ../..
-.venv/bin/python -c "import torch, tabpfn, tabpfn_time_series; print('torch', torch.__version__)"
+uv pip install --python .venv/bin/python "tabpfn-time-series==1.4.0" "tabpfn==10.5.0" "ray[tune]" pytest -e ../..
+.venv/bin/python -c "import ray, torch, tabpfn, tabpfn_time_series; print('torch', torch.__version__)"
