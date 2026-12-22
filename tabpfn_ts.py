@@ -25,8 +25,6 @@ DEFAULTS = {
     "horizon1_covariates": True,  # lagged, already observed covariates at horizon 1
     "batch_windows": 64,  # windows fused into one forward pass
     "workers": 1,  # processes sharing the GPU
-    "compile": False,
-    "share_weights": True,  # False: the package's behaviour, slower with equal results
     "device": "auto",
     "seed": 0,
 }
@@ -40,6 +38,7 @@ def make_regressor(settings, **overrides):
     Given a checkpoint path, `fit` rebuilds the network from it and moves it to
     the GPU for every window, which costs more than the zero-shot forecast.
     """
+    import torch
     from tabpfn import TabPFNRegressor
     from tabpfn.base import ModelSpecs, initialize_tabpfn_model
     from tabpfn.constants import ModelVersion
@@ -48,8 +47,6 @@ def make_regressor(settings, **overrides):
         def __deepcopy__(self, memo):  # sklearn's clone would copy the weights
             return self
 
-    import torch
-
     device = settings["device"]
     if device == "auto":
         device = "cuda:0" if torch.cuda.is_available() else "cpu"
@@ -57,15 +54,13 @@ def make_regressor(settings, **overrides):
         n_estimators=settings["n_estimators"],
         random_state=settings["seed"],
         device=device,
-        enable_torch_compile=settings["compile"],
         # Few-shot v2 contexts and CPU tests would otherwise raise.
         ignore_pretraining_limits=True,
     )
     options.update(overrides)
     model = TabPFNRegressor.create_default_for_version(ModelVersion(settings["version"]), **options)
-    if settings["share_weights"]:
-        models, configs, criterion, inference = initialize_tabpfn_model(model.model_path, "regressor")
-        model.model_path = SharedSpecs(models[0].to(device), configs[0], inference, criterion)
+    models, configs, criterion, inference = initialize_tabpfn_model(model.model_path, "regressor")
+    model.model_path = SharedSpecs(models[0].to(device), configs[0], inference, criterion)
     return model
 
 

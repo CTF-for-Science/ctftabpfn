@@ -56,60 +56,95 @@ def windows(excitation, horizon, n_windows, n_buildings, future, full):
     return data[:split], back, cov, truth, OCTDEC_START + first
 
 
-def run(spec, out):
+def parse(spec):
+    """Split `task,key=value,...` into kind, excitation, horizon and a dict of options."""
     task, *pairs = spec.split(",")
-    options = dict(p.split("=") for p in pairs)
-    for key, value in options.items():
-        options[key] = {"True": True, "False": False}.get(value, int(value) if value.isdigit() else value)
+    options = {}
+    for pair in pairs:
+        key, value = pair.split("=")
+        if value in ("True", "False"):
+            options[key] = value == "True"
+        else:
+            options[key] = int(value) if value.isdigit() else value
     kind, excitation, horizon = task.split("_")
-    horizon = int(horizon)
+    return kind, excitation, int(horizon), options
+
+
+def warm_up(model, kind, back, cov, starts, ids):
+    """Load the weights and fill every worker once, so that this is not timed as forecasting."""
+    count = 1
+    if kind != "shared":  # its first call already fits every building
+        count = max(1, model.settings["workers"] * model.settings["batch_windows"] // len(ids))
+    rows = np.arange(count) % len(back)
+    model.predict(back[rows], None if cov is None else cov[rows], ids, starts=starts[rows])
+
+
+def predict_together(model, back, cov, truth, starts, ids):
+    """Every building at the same start times. Returns forecast, truth and last observed temperature."""
+    return model.predict(back, cov, ids, starts=starts), truth, back[:, -1:, :, TARGET]
+
+
+def predict_spread(model, back, cov, truth, starts, ids):
+    """Every building at its own start times: building j takes entries j, j + buildings, ... of `starts`."""
+    forecasts, truths, lasts = [], [], []
+    for j in ids:
+        rows = np.arange(j, len(starts), len(ids))
+        own = slice(j, j + 1)
+        future = None if cov is None else cov[rows][:, :, own]
+        forecasts.append(model.predict(back[rows][:, :, own], future, ids[own], starts=starts[rows]))
+        truths.append(truth[rows][:, :, own])
+        lasts.append(back[rows][:, -1:, own, TARGET])
+    return tuple(np.concatenate(parts, axis=2) for parts in (forecasts, truths, lasts))
+
+
+def save_errors(out, spec, errors, persistence):
+    folder = out.with_name(out.stem + "_errors")
+    folder.mkdir(exist_ok=True)
+    np.savez(folder / f"{spec}.npz", model=errors, persistence=persistence)
+
+
+def run(spec, out):
+    kind, excitation, horizon, options = parse(spec)
     n_windows, n_buildings = options.pop("windows", 16), options.pop("buildings", 16)
     full, spread = options.pop("full", False), options.pop("spread", False)
+    future = options.pop("future", "exact")
     if spread:
         n_windows *= n_buildings
-    train, back, cov, truth, starts = windows(
-        excitation, horizon, n_windows, n_buildings, options.pop("future", "exact"), full
-    )
-    group = SimpleNamespace(few_shot=kind != "zs", horizon=horizon)
-    model = (SharedFitTabPFN if kind == "shared" else TabPFNTS)({"model": options}, group)
+    train, back, cov, truth, starts = windows(excitation, horizon, n_windows, n_buildings, future, full)
     ids = np.arange(truth.shape[2])
-    begin = time.perf_counter()
+
+    model_class = SharedFitTabPFN if kind == "shared" else TabPFNTS
+    model = model_class({"model": options}, SimpleNamespace(few_shot=kind != "zs", horizon=horizon))
     model.fit([None, train])
-    fit_seconds = time.perf_counter() - begin
-    # Model loading, compilation and (for `shared`) the per-building fits are
-    # reported as start-up, not per forecast.
     begin = time.perf_counter()
-    warm = 1 if kind == "shared" else max(1, model.settings["workers"] * model.settings["batch_windows"] // len(ids))
-    warm = np.arange(warm) % len(back)
-    model.predict(back[warm], None if cov is None else cov[warm], ids, starts=starts[warm])
+    warm_up(model, kind, back, cov, starts, ids)
     startup = time.perf_counter() - begin
+
     torch.cuda.reset_peak_memory_stats()
+    predict = predict_spread if spread else predict_together
     begin = time.perf_counter()
-    if spread:
-        # Window i of building j starts at entry i * buildings + j of the start times.
-        pick = np.arange(len(starts)).reshape(-1, len(ids))
-        pred = np.stack([
-            model.predict(back[pick[:, j], :, j:j + 1], None if cov is None else cov[pick[:, j], :, j:j + 1],
-                          ids[j:j + 1], starts=starts[pick[:, j]])[..., 0] for j in ids], axis=-1)
-        truth = np.stack([truth[pick[:, j], :, j] for j in ids], axis=-1)
-        last = np.stack([back[pick[:, j], -1, j, TARGET] for j in ids], axis=-1)[:, None]
-    else:
-        pred, last = model.predict(back, cov, ids, starts=starts), back[:, -1:, :, TARGET]
+    forecast, truth, last = predict(model, back, cov, truth, starts, ids)
     seconds = time.perf_counter() - begin
-    errors, naives = np.abs(pred - truth).mean(axis=1), np.abs(last - truth).mean(axis=1)  # (windows, buildings)
-    if not full:
-        folder = out.with_name(out.stem + "_errors")
-        folder.mkdir(exist_ok=True)
-        np.savez(folder / f"{spec}.npz", model=errors, persistence=naives)
-    error, naive = errors.mean(), naives.mean()
-    model.close() if kind != "shared" else model.models.clear()
-    return {
-        "spec": spec, "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else "cpu",
-        "forecasts": int(truth.shape[0] * truth.shape[2]), "mae": None if full else float(error), "persistence_mae": float(naive),
-        "mase": None if full else float(error / naive), "s_per_forecast": seconds / (truth.shape[0] * truth.shape[2]),
-        "fit_s": fit_seconds, "startup_s": startup,
-        "peak_gb_main_process": torch.cuda.max_memory_allocated() / 1e9 if torch.cuda.is_available() else 0,
+    model.close()
+
+    errors = np.abs(forecast - truth).mean(axis=1)  # (windows, buildings)
+    persistence = np.abs(last - truth).mean(axis=1)
+    row = {
+        "spec": spec,
+        "gpu": torch.cuda.get_device_name(0),
+        "forecasts": errors.size,
+        "s_per_forecast": seconds / errors.size,
+        "startup_s": startup,
+        "peak_gb_main_process": torch.cuda.max_memory_allocated() / 1e9,
+        "persistence_mae": float(persistence.mean()),
+        "mae": None,
+        "mase": None,
     }
+    if not full:  # the full context contains the validation rows
+        save_errors(out, spec, errors, persistence)
+        row["mae"] = float(errors.mean())
+        row["mase"] = float(errors.mean() / persistence.mean())
+    return row
 
 
 if __name__ == "__main__":

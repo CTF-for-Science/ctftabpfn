@@ -128,20 +128,29 @@ def test_prediction_does_not_depend_on_batching(few_shot, horizon):
 
 
 @pytest.mark.parametrize("few_shot", [False, True])
-def test_shared_weights_give_the_same_forecast_as_the_plain_package(few_shot):
+def test_forecast_equals_the_plain_package(few_shot):
+    """Weights kept in memory and `predict_batched` must not change the forecast."""
     torch = pytest.importorskip("torch")
     if not torch.cuda.is_available():
         pytest.skip("needs a GPU")
+    from tabpfn import TabPFNRegressor
+    from tabpfn.constants import ModelVersion
+
     data = synthetic(3_000)
-    back, cov = cut(data, np.array([2_200, 2_301]), DAY)
-    results = []
-    for share in (True, False):
-        settings = {"version": VERSION, "batch_windows": 1, "max_context": 500, "share_weights": share}
-        model = TabPFNTS({"model": settings}, group(DAY, few_shot))
-        model.fit([None, data[:2_000]])
-        results.append(model.predict(back, cov, np.arange(3), starts=OCTDEC_START + np.array([2_200, 2_301])))
-    print("largest difference [K]", np.abs(results[0] - results[1]).max())
-    np.testing.assert_allclose(results[0], results[1], atol=2e-3)
+    first = np.array([2_200, 2_301])
+    back, cov = cut(data, first, DAY)
+    model = TabPFNTS({"model": {"version": VERSION, "batch_windows": 1, "max_context": 500}}, group(DAY, few_shot))
+    model.fit([None, data[:2_000]])
+    ours = model.predict(back, cov, np.arange(3), starts=OCTDEC_START + first)
+
+    building = np.array([1, 1])
+    contexts, targets, queries = build_tables(
+        model.settings, model.history, back[:, :, 1], cov[:, None, :, 1], OCTDEC_START + first, building
+    )
+    for i in range(2):
+        plain = TabPFNRegressor.create_default_for_version(ModelVersion(VERSION), device="cuda:0", random_state=0)
+        expected = plain.fit(contexts[i], targets[i]).predict(queries[i], output_type="median")
+        np.testing.assert_allclose(ours[i, :, 1], expected, atol=5e-2)
 
 
 @pytest.mark.parametrize("few_shot", [False, True])

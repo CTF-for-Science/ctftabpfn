@@ -76,3 +76,6 @@ class SharedFitTabPFN(TabPFNTS):
             change = self._model(int(building)).predict(np.concatenate(tables), output_type="median")
             out[:, :, j] = change.reshape(w, horizon) + np.stack(lasts)
         return out
+
+    def close(self):
+        self.models.clear()
