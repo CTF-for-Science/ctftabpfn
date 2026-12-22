@@ -2,12 +2,12 @@ import argparse
 
 from ctf4science.windowed_runner import run_validation
 
-from tabpfn_ts import TabPFNTS
+from one_step import model_class
 
 
 def main(config_path: str) -> None:
     """Score one trial on the tuning split. The tuner finds results_{batch_id}.yaml next to this file."""
-    run_validation(config_path, TabPFNTS)
+    run_validation(config_path, model_class(config_path))
 
 
 if __name__ == "__main__":
