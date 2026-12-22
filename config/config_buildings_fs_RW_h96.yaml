@@ -7,7 +7,7 @@ model:
   tuning_subset: true
   validation_stride: 25
   predict_windows: 64
-  predict_buildings: 16
+  predict_buildings: 1  # progress is saved after every predict_windows x predict_buildings forecasts; with 16 that takes over an hour
   version: v3.5
   n_estimators: auto
   max_context: 32768
