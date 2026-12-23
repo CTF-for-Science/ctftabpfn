@@ -6,6 +6,7 @@ model:
   seed: 0
   tuning_subset: true
   validation_stride: 25
+  test_stride: 35  # year 2: every 35th window; other models are rescored on the same windows
   predict_windows: 2048
   predict_buildings: 1  # keep at 1: all windows of a building then follow each other, and its table is read once
   version: v3.5
