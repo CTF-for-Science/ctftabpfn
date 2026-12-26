@@ -1,5 +1,7 @@
 """Checks for the shared forecasting path, with optional CUDA parity coverage."""
 
+import sys
+from importlib.util import module_from_spec, spec_from_file_location
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -181,7 +183,12 @@ def test_buildings_dispatch_rejects_unknown_models(tmp_path):
 def test_run_entry_point_passes_the_selected_model(monkeypatch, folder, model_path):
     from ctf4science import windowed_runner
 
-    import run
+    # Other model tests may already have imported a different run.py as `run`.
+    monkeypatch.setitem(sys.modules, "run", SimpleNamespace())
+    spec = spec_from_file_location("_ctftabpfn_test_entry_point", HERE / "run.py")
+    assert spec is not None and spec.loader is not None
+    run = module_from_spec(spec)
+    spec.loader.exec_module(run)
 
     calls = []
     monkeypatch.setattr(windowed_runner, "run_test", lambda path, forecaster: calls.append((path, forecaster)))
