@@ -2,16 +2,12 @@ dataset:
   name: buildings
   pair_id: [3, 4, 5, 6]
 model:
-  name: TabPFN-TS
+  name: TabPFN-Direct
   seed: 0
   tuning_subset: true
   validation_stride: 25
   test_stride: 35  # year 2: every 35th window; other models are rescored on the same windows
   predict_windows: 64
-  predict_buildings: 16
+  predict_buildings: 1  # keep a building's windows together to reuse its cache
   version: v3.5
   n_estimators: auto
-  max_context: 32768
-  horizon1_covariates: true
-  batch_windows: 64
-  workers: 2

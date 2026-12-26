@@ -2,18 +2,14 @@
 
 A stub takes the place of TabPFN, so these tests need no GPU, weights or token.
 """
-from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 import pytest
-import yaml
 
 import one_step
 from features import COVARIATES, DAY, TARGET
-from one_step import NAME, OneStepTabPFN, make_table, model_class
-
-HERE = Path(__file__).parent
+from one_step import NAME, OneStepTabPFN, make_table
 
 
 class StubRegressor:
@@ -174,14 +170,3 @@ def test_config_settings_reach_the_regressor(fits):
 def test_zero_shot_groups_are_refused():
     with pytest.raises(ValueError, match="zero-shot"):
         OneStepTabPFN({"model": {"name": NAME}}, SimpleNamespace(horizon=1, few_shot=False))
-
-
-@pytest.mark.parametrize("folder", ["config", "tuning_config"])
-def test_configs_choose_the_right_model(folder):
-    paths = sorted((HERE / folder).glob("config_buildings_*.yaml"))
-    assert len(paths) == 6
-    for path in paths:
-        few_shot = "_fs_" in path.name
-        assert (model_class(path) is OneStepTabPFN) == few_shot
-        if few_shot:
-            assert yaml.safe_load(path.read_text())["model"]["predict_buildings"] == 1

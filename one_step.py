@@ -23,8 +23,12 @@ SETTINGS = ("version", "n_estimators", "device", "seed")
 
 def model_class(config_path):
     """The class that a buildings config asks for with `model.name`."""
+    from direct import NAME as DIRECT_NAME, DirectTabPFN
+
     with open(config_path, encoding="utf-8") as f:
         name = yaml.safe_load(f)["model"]["name"]
+    if name == DIRECT_NAME:
+        return DirectTabPFN
     return OneStepTabPFN if name == NAME else TabPFNTS
 
 
