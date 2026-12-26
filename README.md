@@ -54,7 +54,7 @@ Both variants cover all 12 tasks with the same frozen v3.5 checkpoint and one in
 - Zero-shot uses the 96 measured rows of the forecast window. Few-shot keeps those rows and adds up to 384 rows sampled across the same building's allowed Oct–Dec archive, strictly before the lookback. This is a single-series context, so pooled source buildings are used by Direct only. The automatic seasonal features are derived from the current measured day.
 - The observed labels change from window to window. `predict_batched` batches the separate regression tables, with smaller batches for the longer few-shot context. Results go to `results/buildings/TabPFN-TS/`. Timestamp features use exact daily and annual cycles.
 
-Use a fresh `--run-id` for either variant if the directory contains older combined fits. Those saved predictions can still be rescored. Both variants run locally. Run `python -m pytest -c /dev/null -p no:cacheprovider test_direct.py test_tabpfn_ts.py` for the forecast tests. The model parity tests need CUDA and cached v3.5 weights. GPU runtime for these presets is unmeasured.
+A run ID identifies the fit layout, settings, and data split. Both variants run locally. Run `python -m pytest -c /dev/null -p no:cacheprovider test_direct.py test_tabpfn_ts.py` for the forecast tests. The model parity tests need CUDA and cached v3.5 weights. GPU runtime for these presets is unmeasured.
 
 Citation for TabPFNv2:
 
