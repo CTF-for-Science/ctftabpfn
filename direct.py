@@ -87,8 +87,8 @@ class DirectTabPFN:
     """Predict the change from the last temperature at every requested lead."""
 
     setting_independent = False
+    fit_each_pair = True
     needs_starts = True
-    shares_context = True
 
     def __init__(self, config, group):
         model = config["model"]

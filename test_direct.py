@@ -157,6 +157,7 @@ def test_few_shot_is_independent_of_shards_and_window_chunks(runs):
 def test_buildings_configs_choose_one_model(folder):
     paths = sorted((HERE / folder).glob("config_buildings_*.yaml"))
     assert len(paths) == 6
+    assert DirectTabPFN.fit_each_pair
     covered = []
     for path in paths:
         assert model_class(path) is DirectTabPFN
