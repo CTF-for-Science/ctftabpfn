@@ -30,7 +30,7 @@ def main(config_path: str) -> None:
     # command-line options after the config (see ctf4science/windowed_runner.py)
     if config['dataset']['name'] == 'buildings':
         from ctf4science.windowed_runner import run_test
-        from one_step import model_class
+        from buildings import model_class
         run_test(config_path, model_class(config_path))
         return
 

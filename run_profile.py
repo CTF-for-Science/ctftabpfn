@@ -2,7 +2,7 @@ import argparse
 
 from ctf4science.windowed_runner import run_profile
 
-from one_step import model_class
+from buildings import model_class
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Time predict on a slice of the tuning split (buildings only).")

@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from features import COVARIATES, DAY, TARGET
-from tabpfn_ts import OCTDEC_START, make_regressor
+from backbone import BACKBONE_DEFAULTS, make_regressor
+from features import COVARIATES, DAY, OCTDEC_START, TARGET, check_future_covariates, cycle
 
 NAME = "TabPFN-Direct"
 SOURCE_START = 1  # Absolute step of the first row in sources.npz.
@@ -40,8 +40,7 @@ def forecast_rows(observed, starts, lead, future):
     ``starts`` is the first forecast step, so lead 1 queries that step.
     ``future`` is None when covariates after the origin are unavailable.
     """
-    angle = 2 * np.pi * ((starts + lead - 1) % DAY) / DAY
-    calendar = np.column_stack([np.sin(angle), np.cos(angle)])
+    calendar = cycle(starts + lead - 1, DAY)
     available = np.full((len(lead), 1), future is not None)
     if future is None:
         future = np.full((len(lead), 2 * len(COVARIATES)), np.nan)
@@ -92,12 +91,7 @@ class DirectTabPFN:
 
     def __init__(self, config, group):
         model = config["model"]
-        self.settings = {
-            "version": model.get("version", "v3.5"),
-            "n_estimators": model.get("n_estimators", "auto"),
-            "device": model.get("device", "auto"),
-            "seed": model.get("seed", 0),
-        }
+        self.settings = {key: model.get(key, value) for key, value in BACKBONE_DEFAULTS.items()}
         self.horizon = group.horizon
         self.few_shot = group.few_shot
         self.source_table = self.targets = None
@@ -131,28 +125,21 @@ class DirectTabPFN:
         return self.cached_model
 
     def predict(self, lookback, covariates, buildings, starts):
-        """Return one (window, lead, building) forecast per weather scenario."""
-        several = isinstance(covariates, (list, tuple))
-        scenarios = covariates if several else [covariates]
-        if any((future is None) != (self.horizon == 1) for future in scenarios):
-            raise ValueError("Future covariates are required for day ahead and unavailable for one step")
-
+        """Return a (window, lead, building) forecast for the pair."""
+        check_future_covariates(covariates, self.horizon)
         windows = len(lookback)
         row_window = np.repeat(np.arange(windows), self.horizon)
         lead = np.tile(np.arange(1, self.horizon + 1), windows)
         starts = np.asarray(starts)[row_window]
-        forecasts = np.empty((len(scenarios), windows, self.horizon, len(buildings)), dtype=np.float32)
+        forecasts = np.empty((windows, self.horizon, len(buildings)), dtype=np.float32)
         for column, building in enumerate(buildings):
             observed = observed_features(lookback[:, :, column])[row_window]
-            tables = []
-            for scenario in scenarios:
-                future = None if scenario is None else future_features(scenario[:, :, column], row_window, lead)
-                tables.append(forecast_rows(observed, starts, lead, future))
-            query = np.concatenate(tables)
+            future = None if covariates is None else future_features(covariates[:, :, column], row_window, lead)
+            query = forecast_rows(observed, starts, lead, future)
             change = self._fitted_model(int(building)).predict(query, output_type="median")
             last = lookback[:, -1:, column, TARGET]
-            forecasts[..., column] = change.reshape(len(scenarios), windows, self.horizon) + last
-        return list(forecasts) if several else forecasts[0]
+            forecasts[..., column] = change.reshape(windows, self.horizon) + last
+        return forecasts
 
     def close(self):
         self.regressor = self.cached_model = self.cached_building = None

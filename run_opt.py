@@ -2,7 +2,7 @@ import argparse
 
 from ctf4science.windowed_runner import run_validation
 
-from one_step import model_class
+from buildings import model_class
 
 
 def main(config_path: str) -> None:

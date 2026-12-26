@@ -8,9 +8,9 @@ import pytest
 import yaml
 
 import direct
+from buildings import model_class
 from direct import NAME, DirectTabPFN, context_table
 from features import COVARIATES, DAY, TARGET
-from one_step import OneStepTabPFN, model_class
 from tabpfn_ts import TabPFNTS
 
 HERE = Path(__file__).parent
@@ -116,14 +116,15 @@ def test_forecasts_use_one_unchanged_source_table_and_add_back_temperature(runs,
     np.testing.assert_allclose(prediction[..., 0], expected.reshape(2, horizon) + lookback[:, -1:, 1, TARGET])
 
 
-def test_weather_queries_share_fit_and_ignore_future_labels(runs):
+def test_query_features_use_weather_only_through_each_lead(runs):
     data = series(500, 1, seed=1)
     back, exact, starts = windows(data, [180, 390], DAY)
     noisy = exact.copy()
     noisy[:, 40:, :, :3] += 1
     forecaster = model(DAY, series(300, 5, seed=0), data[:150])
-    clean_pred, noisy_pred = forecaster.predict(back, [exact, noisy], [0], starts)
-    assert len(runs.fits) == len(runs.queries) == 1
+    clean_pred = forecaster.predict(back, exact, [0], starts)
+    noisy_pred = forecaster.predict(back, noisy, [0], starts)
+    assert len(runs.fits) == 1
     np.testing.assert_array_equal(clean_pred[:, :40], noisy_pred[:, :40])
     assert np.all(clean_pred[:, 40:] != noisy_pred[:, 40:])
 
@@ -169,24 +170,25 @@ def test_buildings_configs_choose_one_model(folder):
         assert sorted(covered) == list(range(1, 13))
 
 
-@pytest.mark.parametrize("name,expected", [("TabPFN-TS", TabPFNTS), ("TabPFN-OneStep", OneStepTabPFN)])
-def test_legacy_model_names_still_dispatch(tmp_path, name, expected):
-    config = tmp_path / "legacy.yaml"
-    config.write_text(yaml.safe_dump({"model": {"name": name}}))
-    assert model_class(config) is expected
+def test_buildings_dispatch_rejects_unknown_models(tmp_path):
+    config = tmp_path / "unknown.yaml"
+    config.write_text(yaml.safe_dump({"model": {"name": "unknown"}}))
+    with pytest.raises(ValueError, match="Choose one of TabPFN-Direct, TabPFN-TS"):
+        model_class(config)
 
 
-def test_run_entry_point_passes_the_shared_model(monkeypatch):
+@pytest.mark.parametrize("folder,model_path", [("config", DirectTabPFN), ("config/ts", TabPFNTS)])
+def test_run_entry_point_passes_the_selected_model(monkeypatch, folder, model_path):
     from ctf4science import windowed_runner
 
     import run
 
     calls = []
     monkeypatch.setattr(windowed_runner, "run_test", lambda path, forecaster: calls.append((path, forecaster)))
-    files = sorted((HERE / "config").glob("config_buildings_*.yaml"))
+    files = sorted((HERE / folder).glob("config_buildings_*.yaml"))
     for path in files:
         run.main(str(path))
-    assert calls == [(str(path), DirectTabPFN) for path in files]
+    assert calls == [(str(path), model_path) for path in files]
 
 
 def test_v35_cached_forecasts_match_plain_prediction():
@@ -201,7 +203,7 @@ def test_v35_cached_forecasts_match_plain_prediction():
     forecaster = model(DAY, sources)
     noisy = future.copy()
     noisy[..., 2] += 1
-    batched = forecaster.predict(back, [future, noisy], [0], starts)
+    batched = [forecaster.predict(back, covariates, [0], starts) for covariates in (future, noisy)]
     plain = TabPFNRegressor.create_default_for_version(ModelVersion.V3_5, random_state=0, device="cuda:0")
     plain.fit(*forecaster.source_table)
     row_window = np.repeat(np.arange(len(back)), DAY)

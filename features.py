@@ -1,19 +1,19 @@
 """TabPFN-TS features for fixed 15-minute windows, vectorised over windows.
 
-These are the default features of ``tabpfn-time-series`` 1.4.0 (covariates with
-lags 1 and 96 and a trailing daily mean, running index, calendar, automatic
-seasonal), with three deliberate differences:
+The features follow ``tabpfn-time-series`` 1.4.0 (covariate lags and trailing
+daily means, running index, calendar and automatic seasonality), adapted to
+the Buildings input contract:
 
-* The simulated year is unknown, so everything that depends on the weekday (day
-  of week, ISO week) or the year is left out. Minute of hour, hour of day and
-  day of year remain.
+* Calendar features use exact hourly, daily and 365-day phase. The simulated
+  year and weekday are unspecified.
 * The running index counts real elapsed steps. It equals the package's row count
   when the context has no gap; few-shot contexts have one (December to the
   lookback), and a row count would put the seasonal features out of phase there.
 * Horizon 1 has no covariates at the forecast step. Only values already observed
   in the lookback are used: the same lags, and the mean over the previous day.
 
-`test_tabpfn_ts.py` compares these with the package's own feature generators.
+`test_tabpfn_ts.py` compares the non-calendar contiguous-segment features
+with the package and tests the calendar cycles independently.
 """
 import numpy as np
 from scipy.signal import find_peaks
@@ -23,18 +23,23 @@ TARGET = 3
 DAY = 96
 YEAR_DAYS = 365
 MAX_PERIODS = 12
+OCTDEC_START = 26_208  # Absolute step of the first row in the Oct–Dec target files.
 
 
-def calendar(steps):
-    """(..., 6) sin/cos of minute of hour, hour of day and day of year."""
-    steps = np.asarray(steps)
-    day, slot = steps // DAY % YEAR_DAYS, steps % DAY
-    columns = []
-    # The package divides by (period - 1); kept as is.
-    for index, period in ((slot % 4 * 15, 59), (slot // 4, 23), (day, YEAR_DAYS - 1)):
-        angle = 2 * np.pi * index / period
-        columns += [np.sin(angle), np.cos(angle)]
-    return np.stack(columns, axis=-1)
+def check_future_covariates(covariates, horizon):
+    if (covariates is None) != (horizon == 1):
+        raise ValueError("Future covariates are required for day ahead and unavailable for one step")
+
+
+def cycle(steps, period):
+    """Sine and cosine of absolute steps on an exact periodic cycle."""
+    angle = 2 * np.pi * (np.asarray(steps) % period) / period
+    return np.stack([np.sin(angle), np.cos(angle)], axis=-1)
+
+
+def periodic_calendar(steps):
+    """Quarter-hour, daily and annual phase on the simulated 365-day calendar."""
+    return np.concatenate([cycle(steps, 4), cycle(steps, DAY), cycle(steps, DAY * YEAR_DAYS)], axis=-1)
 
 
 def seasonal_periods(y):
@@ -103,10 +108,12 @@ def covariate_features(cov, observed_only):
 def segment_features(cov, steps, origin, periods, observed_only):
     """Features of n contiguous segments.
 
-    cov (n, t, 4) or None, steps (n, t) absolute steps, origin (n,) step of the
-    first context row, periods (n, k) from `seasonal_periods`.
+    cov (n, t, 4), steps (n, t) absolute steps, origin (n,) step of the
+    first context row, periods (n, k) from `seasonal_periods` or None to omit
+    the data-dependent seasonal columns.
     """
     position = steps - np.asarray(origin)[:, None]
-    parts = [] if cov is None else [covariate_features(cov, observed_only)]
-    parts += [position[..., None], calendar(steps), seasonal(position, periods)]
+    parts = [covariate_features(cov, observed_only), position[..., None], periodic_calendar(steps)]
+    if periods is not None:
+        parts.append(seasonal(position, periods))
     return np.concatenate(parts, axis=-1).astype(np.float32)

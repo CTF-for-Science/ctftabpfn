@@ -35,17 +35,26 @@ The buildings dataset uses its own code and environment (`tabpfn-time-series` 1.
 1. Accept the Prior Labs licence for TabPFN v3.5 (non-commercial) and save your token in `~/.cache/tabpfn/auth_token`.
 2. `sbatch setup_env.sh` builds `.venv`.
 3. `sbatch gpu_job.sh check_access.py` checks the token and downloads the weights.
-4. `sbatch gpu_job.sh run.py config/config_buildings_zs_h96.yaml --split validation --subset` runs a small evaluation.
+4. `sbatch gpu_job.sh run.py config/config_buildings_zs_h96.yaml --split validation --subset` evaluates TabPFN-Direct. Use `config/ts/config_buildings_zs_h96.yaml` for TabPFN-TS.
+
+Both variants cover all 12 tasks with the same frozen v3.5 checkpoint and one independent fit per task. The full presets use stride 35. The matching `tuning_config/` and `tuning_config/ts/` presets run a single fixed trial on the representative validation pairs. The parent repository's `scripts/slurm/submit.py` selects Direct as `tabpfn` and the time-series variant as `tabpfn-ts` for `full`, `tune`, and `profile`.
 
 ### TabPFN-Direct
 
-All 12 buildings tasks use `direct.py`, one frozen TabPFN v3.5 checkpoint and the package's default ensemble. Each query row describes one forecast lead from the last 24 hours of observed temperature, weather and `u`. The one-step query masks future inputs. The day-ahead query uses the supplied weather and `u` at and through its lead. Each forecast adds the median predicted temperature change to the last measured temperature, with all leads predicted directly in one batch.
+`direct.py` builds a row for each forecast lead using the last 24 hours of observed temperature, weather and `u`. The one-step query masks future inputs. The day-ahead query uses the supplied weather and `u` at and through its lead. Each forecast adds the median predicted temperature change to the last measured temperature, with all leads predicted directly in one batch.
 
 - Zero-shot uses up to 3,072 labeled examples from the allowed source-building split, sampled across time, source series, and both input layouts. Few-shot appends up to 1,536 rows from the same target building's allowed Oct–Dec training split. Each row's observed day and label stay within the array the runner supplied.
 - Every task fits its own context from its allowed data. The exact and noisy variants use the same context recipe and independent fits. `fit_mode="fit_with_cache"` reuses the active task's context. Keep `predict_buildings: 1` to process a building's windows together with one active cache on the GPU.
-- Results go to `results/buildings/TabPFN-Direct/`. Use a new `--run-id` if the directory contains older combined fits. Saved predictions from those runs remain available for rescoring. Inference runs locally. The legacy `TabPFN-TS` and `TabPFN-OneStep` names still select their original wrappers when supplied in a config. `benchmark.py` continues to compare the older window-based and direct few-shot prototypes.
+- Results go to `results/buildings/TabPFN-Direct/`.
 
-Run the direct forecast tests with `python -m pytest -c /dev/null -p no:cacheprovider test_direct.py`. The cache parity test requires CUDA and cached v3.5 weights. The other tests use a stand-in regressor.
+### TabPFN-TS
+
+`tabpfn_ts.py` treats observed indoor temperatures as labels in a regression over timestamps and covariates. The query rows describe the requested timestamps, and the returned medians are temperatures in Kelvin. The one-step query sees lagged observed covariates. The day-ahead query uses the supplied weather and `u`.
+
+- Zero-shot uses the 96 measured rows of the forecast window. Few-shot keeps those rows and adds up to 384 rows sampled across the same building's allowed Oct–Dec archive, strictly before the lookback. This is a single-series context, so pooled source buildings are used by Direct only. The automatic seasonal features are derived from the current measured day.
+- The observed labels change from window to window. `predict_batched` batches the separate regression tables, with smaller batches for the longer few-shot context. Results go to `results/buildings/TabPFN-TS/`. Timestamp features use exact daily and annual cycles.
+
+Use a fresh `--run-id` for either variant if the directory contains older combined fits. Those saved predictions can still be rescored. Both variants run locally. Run `python -m pytest -c /dev/null -p no:cacheprovider test_direct.py test_tabpfn_ts.py` for the forecast tests. The model parity tests need CUDA and cached v3.5 weights. GPU runtime for these presets is unmeasured.
 
 Citation for TabPFNv2:
 
